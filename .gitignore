@@ -1,0 +1,31 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Datasets and downloaded archives
+data/
+Data/
+Dat/
+Student/
+Student/
+App/
+app/
+
+Student-merge.R
+Student-por.csv
+Student.txt
+Student.zip
+Student-mat.csv
+student-mat.csv
+
+# Saved models
+models/
+Models/
+
+# Streamlit secrets
+.streamlit/secrets.toml
+
+# Temporary files
+*.tmp
