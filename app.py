@@ -7,6 +7,9 @@ import numpy as np
 import matplotlib.pyplot as plt
 import io
 import zipfile
+from io import BytesIO
+from urllib.request import Request, urlopen
+from zipfile import ZipFile, BadZipFile
 from urllib.request import urlopen
 
 from sklearn.model_selection import train_test_split
@@ -62,25 +65,10 @@ st.divider()
 # --------------------------------------------------
 
 
-@st.cache_data(show_spinner="Loading student dataset...")
+@st.cache_data
 def load_data():
 
     base_dir = Path(__file__).resolve().parent
-
-    possible_paths = [
-        base_dir / "data" / "student-mat.csv",
-        base_dir / "student-mat.csv"
-    ]
-
-    dataset_path = next(
-        (p for p in possible_paths if p.is_file()),
-        None
-    )
-
-    if dataset_path is None:
-        raise FileNotFoundError(
-            "student-mat.csv not found. Check your data folder."
-        )
 
     required_columns = {
         "G1", "G2", "G3",
@@ -89,60 +77,114 @@ def load_data():
         "internet", "activities"
     }
 
-    df = None
+    def validate_dataset(file_data):
 
-    # Read the original UCI CSV safely
-    for encoding in ["utf-8-sig", "latin1"]:
+        for encoding in ["utf-8-sig", "latin1"]:
+            try:
+                if isinstance(file_data, bytes):
+                    source = BytesIO(file_data)
+                else:
+                    source = file_data
 
-        try:
-            temp = pd.read_csv(
-                dataset_path,
-                sep=";",
-                encoding=encoding,
-                engine="python",
-                on_bad_lines="skip"
-            )
+                df = pd.read_csv(
+                    source,
+                    sep=";",
+                    encoding=encoding
+                )
 
-            temp.columns = (
-                temp.columns.astype(str).str.strip()
-            )
+                df.columns = (
+                    df.columns.astype(str).str.strip()
+                )
 
-            if required_columns.issubset(temp.columns):
-                df = temp
-                break
+                if required_columns.issubset(df.columns):
+                    df["G3"] = pd.to_numeric(
+                        df["G3"], errors="coerce"
+                    )
 
-        except (ValueError, UnicodeError, pd.errors.ParserError):
-            continue
+                    df = df.dropna(subset=["G3"]).copy()
 
-    if df is None:
-        raise ValueError(
-            "Invalid student-mat.csv. "
-            "Upload the original UCI Mathematics dataset."
+                    if len(df) >= 300:
+                        return df
+
+            except Exception:
+                continue
+
+        return None
+
+    # First check the local dataset
+    possible_paths = [
+        base_dir / "data" / "student-mat.csv",
+        base_dir / "student-mat.csv"
+    ]
+
+    for path in possible_paths:
+        if path.is_file():
+            try:
+                df = validate_dataset(path)
+                if df is not None:
+                    return df
+            except Exception:
+                pass
+
+    # Download the official UCI dataset if local data is invalid
+    url = (
+        "https://archive.ics.uci.edu/static/public/"
+        "320/student+performance.zip"
+    )
+
+    try:
+        request = Request(
+            url,
+            headers={"User-Agent": "Mozilla/5.0"}
         )
 
-    for column in required_columns:
-        if column in ["G1", "G2", "G3", "studytime",
-                      "failures", "absences"]:
-            df[column] = pd.to_numeric(
-                df[column], errors="coerce"
-            )
+        with urlopen(request, timeout=30) as response:
+            zip_data = response.read()
 
-    df = df.dropna(subset=["G1", "G2", "G3"])
+        with ZipFile(BytesIO(zip_data)) as outer_zip:
 
-    if len(df) < 300:
-        raise ValueError(
-            f"Only {len(df)} valid records found. "
-            "Please check your original CSV file."
+            for name in outer_zip.namelist():
+
+                if name.lower().endswith(".csv"):
+                    if Path(name).name.lower() == "student-mat.csv":
+                        df = validate_dataset(
+                            outer_zip.read(name)
+                        )
+                        if df is not None:
+                            return df
+
+                elif name.lower().endswith(".zip"):
+                    try:
+                        with ZipFile(
+                            BytesIO(outer_zip.read(name))
+                        ) as inner_zip:
+
+                            for inner_name in inner_zip.namelist():
+                                if (
+                                    Path(inner_name).name.lower()
+                                    == "student-mat.csv"
+                                ):
+                                    df = validate_dataset(
+                                        inner_zip.read(inner_name)
+                                    )
+
+                                    if df is not None:
+                                        return df
+
+                    except BadZipFile:
+                        continue
+
+    except Exception as error:
+        raise RuntimeError(
+            "Could not download the official UCI dataset. "
+            "Check your dataset file and internet connection. "
+            f"Details: {error}"
         )
 
-    return df
-try:
-    df = load_data()
-
-except Exception as error:
-    st.error("Dataset loading failed.")
-    st.exception(error)
-    st.stop()
+    raise ValueError(
+        "Could not find a valid UCI Mathematics dataset. "
+        "Expected student-mat.csv with the original columns."
+    )
 
 # --------------------------------------------------
 # 4. FEATURES AND TARGET
