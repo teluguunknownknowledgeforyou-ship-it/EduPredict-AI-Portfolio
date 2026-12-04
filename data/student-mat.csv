@@ -1,0 +1,47 @@
+from pathlib import Path
+import pandas as pd
+import streamlit as st
+
+# Get the actual location of app.py
+BASE_DIR = Path(__file__).resolve().parent
+
+# Check both possible dataset locations
+possible_paths = [
+    BASE_DIR / "data" / "student-mat.csv",
+    BASE_DIR / "student-mat.csv"
+]
+
+DATA_PATH = None
+
+for path in possible_paths:
+    if path.is_file():
+        DATA_PATH = path
+        break
+
+# Stop if dataset is missing
+if DATA_PATH is None:
+    st.error("Student dataset not found!")
+
+    st.write("Project location:", str(BASE_DIR))
+
+    st.write("Checked locations:")
+
+    for path in possible_paths:
+        st.write(str(path))
+
+    st.stop()
+
+# Load dataset
+@st.cache_data
+def load_data(path):
+    return pd.read_csv(path, sep=";")
+
+df = load_data(str(DATA_PATH))
+
+st.success("Dataset loaded successfully!")
+
+st.write("Dataset location:", str(DATA_PATH))
+
+st.write("Dataset shape:", df.shape)
+
+st.dataframe(df.head(10), use_container_width=True)
